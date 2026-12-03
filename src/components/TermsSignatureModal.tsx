@@ -137,6 +137,12 @@ const TermsSignatureModal = () => {
           Type your full legal name as your signature
           {status.signatureMustMatch && <span className="text-gray-500 font-normal"> (as on your ID: {status.signatureMustMatch})</span>}
         </label>
+        {status.signatureMustMatch && user?.name && status.signatureMustMatch.trim().toLowerCase() !== user.name.trim().toLowerCase() && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-2">
+            Your verified ID name (<strong>{status.signatureMustMatch}</strong>) is different from your account name
+            ({user.name}). Please sign with the name on your ID.
+          </p>
+        )}
         <input
           type="text"
           value={signature}

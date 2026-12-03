@@ -114,7 +114,13 @@ interface Subscription {
   endDate: string
   renewalDate: string
   isYearly: boolean
+  cancelledAt?: string | null
 }
+
+type DataqStatus = { active: boolean; billed: boolean; cancelAtPeriodEnd: boolean; endsAt: string | null }
+
+const fmtDate = (d?: string | null) =>
+  d ? new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''
 
 const BuyerSubscriptionPage = () => {
   const navigate = useNavigate()
@@ -131,6 +137,9 @@ const BuyerSubscriptionPage = () => {
   const [plans, setPlans] = useState<DisplayPlan[]>([])
   const [creditPacks, setCreditPacks] = useState<CreditPack[]>([])
   const [carrierPulseAccess, setCarrierPulseAccess] = useState(false)
+  const [dataq, setDataq] = useState<DataqStatus | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<'plan' | 'dataq' | null>(null)
+  const [cancelling, setCancelling] = useState(false)
   const [carrierPulseCheckoutLoading, setCarrierPulseCheckoutLoading] = useState(false)
   const [plansLoading, setPlansLoading] = useState(true)
   const [purchasingPackId, setPurchasingPackId] = useState<string | null>(null)
@@ -287,10 +296,12 @@ const BuyerSubscriptionPage = () => {
 
       try {
         setLoading(true)
-        const [subResponse, pulseResponse] = await Promise.all([
+        const [subResponse, pulseResponse, dataqResponse] = await Promise.all([
           api.getSubscription(),
           api.getCarrierPulseAccess().catch(() => null),
+          api.getDataqSubscription().catch(() => null),
         ])
+        setDataq(dataqResponse?.data || null)
         setSubscription(subResponse.data?.subscription || null)
         if (subResponse.data?.credits) {
           setCredits(subResponse.data.credits)
@@ -474,6 +485,36 @@ const BuyerSubscriptionPage = () => {
 
   // Show current subscription if user has one
   const hasActiveSubscription = subscription && subscription.status === 'ACTIVE'
+  const isPastDue = subscription?.status === 'PAST_DUE'
+  const planEnding = !!(hasActiveSubscription && subscription?.cancelledAt)
+  const canCancelPlan = !!subscription && (hasActiveSubscription || isPastDue) && !planEnding && subscription.plan !== 'VIP_ACCESS'
+  const planLabel = subscription ? subscription.plan.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : ''
+
+  const confirmCancel = async () => {
+    if (!cancelTarget) return
+    setCancelling(true)
+    setError(null)
+    try {
+      if (cancelTarget === 'plan') {
+        const res = await api.cancelSubscription()
+        setSuccessMessage(res.data?.message || 'Your subscription is cancelled.')
+        const subResponse = await api.getSubscription()
+        setSubscription(subResponse.data?.subscription || null)
+      } else {
+        const res = await api.cancelDataqSubscription()
+        setSuccessMessage(res.data?.message || 'Your DataQ subscription is cancelled.')
+        const d = await api.getDataqSubscription().catch(() => null)
+        setDataq(d?.data || null)
+      }
+      setCancelTarget(null)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err: any) {
+      setError(err.message || 'Could not cancel. Please try again or contact info@domilea.com.')
+      setCancelTarget(null)
+    } finally {
+      setCancelling(false)
+    }
+  }
 
   return (
     <div className="min-h-screen py-8 bg-gray-50">
@@ -553,11 +594,26 @@ const BuyerSubscriptionPage = () => {
                         {currentCredits} of {subscription.creditsPerMonth} credits remaining
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-gray-600">
-                      <Calendar className="w-4 h-4 text-gray-400" />
-                      <span>Renews {new Date(subscription.renewalDate).toLocaleDateString()}</span>
-                    </div>
+                    {subscription.plan !== 'VIP_ACCESS' && subscription.renewalDate && (
+                      <div className={`flex items-center gap-2 ${planEnding ? 'text-amber-700 font-medium' : 'text-gray-600'}`}>
+                        <Calendar className={`w-4 h-4 ${planEnding ? 'text-amber-500' : 'text-gray-400'}`} />
+                        <span>
+                          {planEnding
+                            ? `Cancelled — access ends ${fmtDate(subscription.renewalDate)}`
+                            : `Renews ${fmtDate(subscription.renewalDate)}`}
+                        </span>
+                      </div>
+                    )}
                   </div>
+                  {canCancelPlan && (
+                    <button
+                      type="button"
+                      onClick={() => setCancelTarget('plan')}
+                      className="mt-4 text-sm text-gray-500 underline hover:text-red-600"
+                    >
+                      Cancel subscription
+                    </button>
+                  )}
                 </div>
                 <Button
                   variant="outline"
@@ -570,6 +626,26 @@ const BuyerSubscriptionPage = () => {
               </div>
             </Card>
           </motion.div>
+        )}
+
+        {/* Past-due plan: payment failed */}
+        {isPastDue && subscription && (
+          <Card className="mb-8 bg-amber-50 border-amber-200">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <h2 className="font-bold text-gray-900">{planLabel} plan — payment failed</h2>
+                  <p className="text-sm text-gray-600">
+                    Your last payment didn't go through. Update your payment method to restore access, or cancel the plan to stop further charge attempts.
+                  </p>
+                </div>
+              </div>
+              <Button variant="outline" onClick={() => setCancelTarget('plan')} className="text-red-600 border-red-200 hover:bg-red-50 shrink-0">
+                Cancel subscription
+              </Button>
+            </div>
+          </Card>
         )}
 
         {/* Header */}
@@ -1148,6 +1224,26 @@ const BuyerSubscriptionPage = () => {
           return null
         })()}
 
+        {/* DataQ billing ($19.99 standalone) — shown whenever it's billed, whatever the plan */}
+        {dataq?.billed && (
+          <div className="max-w-lg mx-auto mt-4 px-4 py-3 rounded-xl bg-white border border-gray-200 flex items-center justify-between gap-3 text-sm">
+            <div>
+              <span className="font-semibold text-gray-900">DataQ</span>
+              <span className="text-gray-500"> · $19.99/mo</span>
+              <p className={`text-xs mt-0.5 ${dataq.cancelAtPeriodEnd ? 'text-amber-700 font-medium' : 'text-gray-500'}`}>
+                {dataq.cancelAtPeriodEnd
+                  ? `Cancelled — access ends ${fmtDate(dataq.endsAt)}`
+                  : dataq.endsAt ? `Renews ${fmtDate(dataq.endsAt)}` : 'Active'}
+              </p>
+            </div>
+            {!dataq.cancelAtPeriodEnd && (
+              <button type="button" onClick={() => setCancelTarget('dataq')} className="text-sm text-gray-500 underline hover:text-red-600">
+                Cancel DataQ
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Credit Packs Section - One-Time Purchases */}
         {creditPacks.length > 0 && (
           <motion.div
@@ -1237,6 +1333,34 @@ const BuyerSubscriptionPage = () => {
           </div>
         </div>
       </div>
+
+      {/* Cancel confirmation */}
+      {cancelTarget && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-2xl max-w-md w-full p-6">
+            <h3 className="text-xl font-bold text-gray-900 mb-2">
+              Cancel {cancelTarget === 'dataq' ? 'DataQ' : `your ${planLabel} plan`}?
+            </h3>
+            <p className="text-gray-600 text-sm mb-6">
+              {cancelTarget === 'dataq'
+                ? dataq?.endsAt
+                  ? `It won't renew. You keep access until ${fmtDate(dataq.endsAt)}, and you won't be charged again.`
+                  : "You won't be charged again."
+                : isPastDue
+                ? 'Your plan ends now and we stop trying to charge your card.'
+                : `It won't renew. You keep your access and credits until ${fmtDate(subscription?.renewalDate)}, and you won't be charged again.`}
+            </p>
+            <div className="flex gap-3 justify-end">
+              <Button variant="outline" onClick={() => setCancelTarget(null)} disabled={cancelling}>
+                Keep it
+              </Button>
+              <Button onClick={confirmCancel} disabled={cancelling} className="bg-red-600 hover:bg-red-700 text-white">
+                {cancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Yes, cancel'}
+              </Button>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
       {/* Contact Modal */}
       {showContactModal && (

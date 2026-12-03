@@ -1320,9 +1320,18 @@ class ApiService {
   }
 
   async cancelSubscription() {
-    return this.request<ApiResponse<{ message: string; subscription: SubscriptionResponse['subscription'] }>>('/buyer/subscription/cancel', {
+    return this.request<ApiResponse<{ message: string; endsAt: string | null; subscription: SubscriptionResponse['subscription'] }>>('/buyer/subscription/cancel', {
       method: 'POST',
     });
+  }
+
+  // DataQ ($19.99 standalone): renewal status + self-service cancel
+  async getDataqSubscription() {
+    return this.request<ApiResponse<{ active: boolean; billed: boolean; cancelAtPeriodEnd: boolean; endsAt: string | null }>>('/buyer/dataq/subscription');
+  }
+
+  async cancelDataqSubscription() {
+    return this.request<ApiResponse<{ message: string; endsAt: string | null }>>('/buyer/dataq/cancel', { method: 'POST' });
   }
 
   async getCarrierPulseAccess() {
