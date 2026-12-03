@@ -140,6 +140,7 @@ const BuyerSubscriptionPage = () => {
   const [dataq, setDataq] = useState<DataqStatus | null>(null)
   const [cancelTarget, setCancelTarget] = useState<'plan' | 'dataq' | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [resuming, setResuming] = useState<'plan' | 'dataq' | null>(null)
   const [carrierPulseCheckoutLoading, setCarrierPulseCheckoutLoading] = useState(false)
   const [plansLoading, setPlansLoading] = useState(true)
   const [purchasingPackId, setPurchasingPackId] = useState<string | null>(null)
@@ -490,6 +491,30 @@ const BuyerSubscriptionPage = () => {
   const canCancelPlan = !!subscription && (hasActiveSubscription || isPastDue) && !planEnding && subscription.plan !== 'VIP_ACCESS'
   const planLabel = subscription ? subscription.plan.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : ''
 
+  // Undo a pending cancellation: Stripe resumes renewing on the same card and date.
+  const keepPlan = async (target: 'plan' | 'dataq') => {
+    setResuming(target)
+    setError(null)
+    try {
+      if (target === 'plan') {
+        const res = await api.resumeSubscription()
+        setSuccessMessage(res.data?.message || 'Your plan is back on.')
+        const subResponse = await api.getSubscription()
+        setSubscription(subResponse.data?.subscription || null)
+      } else {
+        const res = await api.resumeDataqSubscription()
+        setSuccessMessage(res.data?.message || 'DataQ is back on.')
+        const d = await api.getDataqSubscription().catch(() => null)
+        setDataq(d?.data || null)
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err: any) {
+      setError(err.message || 'Could not restore your plan. Please try again or contact info@domilea.com.')
+    } finally {
+      setResuming(null)
+    }
+  }
+
   const confirmCancel = async () => {
     if (!cancelTarget) return
     setCancelling(true)
@@ -605,6 +630,16 @@ const BuyerSubscriptionPage = () => {
                       </div>
                     )}
                   </div>
+                  {planEnding && subscription.plan !== 'VIP_ACCESS' && (
+                    <Button
+                      size="sm"
+                      onClick={() => keepPlan('plan')}
+                      disabled={resuming === 'plan'}
+                      className="mt-4"
+                    >
+                      {resuming === 'plan' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Keep my plan'}
+                    </Button>
+                  )}
                   {canCancelPlan && (
                     <button
                       type="button"
@@ -1236,7 +1271,11 @@ const BuyerSubscriptionPage = () => {
                   : dataq.endsAt ? `Renews ${fmtDate(dataq.endsAt)}` : 'Active'}
               </p>
             </div>
-            {!dataq.cancelAtPeriodEnd && (
+            {dataq.cancelAtPeriodEnd ? (
+              <Button size="sm" onClick={() => keepPlan('dataq')} disabled={resuming === 'dataq'}>
+                {resuming === 'dataq' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Keep DataQ'}
+              </Button>
+            ) : (
               <button type="button" onClick={() => setCancelTarget('dataq')} className="text-sm text-gray-500 underline hover:text-red-600">
                 Cancel DataQ
               </button>
@@ -1348,7 +1387,7 @@ const BuyerSubscriptionPage = () => {
                   : "You won't be charged again."
                 : isPastDue
                 ? 'Your plan ends now and we stop trying to charge your card.'
-                : `It won't renew. You keep your access and credits until ${fmtDate(subscription?.renewalDate)}, and you won't be charged again.`}
+                : `It won't renew. You keep your access and credits until ${fmtDate(subscription?.renewalDate)}, and you won't be charged again. Changed your mind? You can keep your plan any time before then.`}
             </p>
             <div className="flex gap-3 justify-end">
               <Button variant="outline" onClick={() => setCancelTarget(null)} disabled={cancelling}>

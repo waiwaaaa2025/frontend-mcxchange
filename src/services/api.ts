@@ -1330,6 +1330,14 @@ class ApiService {
     return this.request<ApiResponse<{ active: boolean; billed: boolean; cancelAtPeriodEnd: boolean; endsAt: string | null }>>('/buyer/dataq/subscription');
   }
 
+  async resumeSubscription() {
+    return this.request<ApiResponse<{ message: string }>>('/buyer/subscription/resume', { method: 'POST' });
+  }
+
+  async resumeDataqSubscription() {
+    return this.request<ApiResponse<{ message: string }>>('/buyer/dataq/resume', { method: 'POST' });
+  }
+
   async cancelDataqSubscription() {
     return this.request<ApiResponse<{ message: string; endsAt: string | null }>>('/buyer/dataq/cancel', { method: 'POST' });
   }
