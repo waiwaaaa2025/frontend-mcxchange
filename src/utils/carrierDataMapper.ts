@@ -1095,6 +1095,21 @@ export function mapToV2InspectionSummary(report: any, smsData?: FMCSASMSData | n
   }
 }
 
+// What a CVSA inspection level actually checks.
+function inspectionTypeForLevel(level: any): string {
+  switch (String(level ?? '').replace(/\D/g, '')) {
+    case '1': return 'Driver + Vehicle (Full)'
+    case '2': return 'Driver + Vehicle (Walk-Around)'
+    case '3': return 'Driver Only'
+    case '4': return 'Special Study'
+    case '5': return 'Vehicle Only'
+    case '6': return 'Radioactive Materials'
+    case '7': return 'Jurisdictional Mandated'
+    case '8': return 'Electronic'
+    default: return 'Unknown'
+  }
+}
+
 export function mapToV2InspectionRecords(report: any): V2InspectionRecord[] {
   const records = filterInspectionRecords(report?.inspections?.records || [])
   const pInt = (v: any): number => { const n = parseInt(v); return isNaN(n) ? 0 : n }
@@ -1105,7 +1120,7 @@ export function mapToV2InspectionRecords(report: any): V2InspectionRecord[] {
       id: r.unique_id || r.id || '',
       date: normalizeDate(r.inspection_date || r.date || ''),
       state: r.report_state || r.state || '',
-      type: r.inspection_type || r.type || 'Vehicle',
+      type: r.inspection_type || r.type || inspectionTypeForLevel(r.level || r.inspection_level),
       level: r.level || r.inspection_level || '',
       violations,
       oosViolations,
